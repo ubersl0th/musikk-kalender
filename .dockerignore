@@ -1,0 +1,6 @@
+bin
+tmp
+*.db*
+.env*
+tmp.log
+assets/css/output.css

@@ -1,0 +1,59 @@
+# Dev server with hot reload: `templier` (reads this file automatically).
+# Open http://localhost:7331 — Templiér proxies to the app on :8080 and
+# reloads the browser on changes. Env vars come from .env.local (see README).
+proxy-timeout: 10s
+lint: false
+format: true
+templier-host: "localhost:7331"
+templ-cmd: go tool templ
+log:
+  level: erronly
+  clear-on: restart
+  print-js-debug-logs: false
+debounce: 50ms
+tls: null
+compiler:
+  env:
+    CGO_ENABLED: 0
+
+app:
+  dir-src-root: ./
+  dir-cmd: ./
+  dir-work: ./
+  host: http://localhost:8080
+  flags:
+  exclude:
+    - .*
+    - "*~"
+    - "bin/**"
+    - "tmp/**"
+    - "*.db"
+    - "*.db-*"
+    - "assets/css/**"
+    - "assets/js/**"
+    - "assets/fonts/**"
+
+custom-watchers:
+  - name: Tailwind
+    cmd: ./bin/tailwindcss -i assets/css/globals.css -o assets/css/output.css
+    include: ["**/*.templ", "assets/css/globals.css", "components/**/*.go"]
+    exclude: ["assets/css/output.css"]
+    fail-on-error: true
+    debounce:
+    requires: reload
+
+  - name: Static JS
+    cmd:
+    include: ["assets/js/*.js"]
+    exclude:
+    fail-on-error:
+    debounce:
+    requires: reload
+
+  - name: Restart on env change
+    cmd:
+    include: [".env.local"]
+    exclude:
+    fail-on-error:
+    debounce:
+    requires: restart

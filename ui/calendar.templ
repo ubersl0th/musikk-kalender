@@ -1,0 +1,360 @@
+package ui
+
+import (
+	"fmt"
+	"github.com/ubersl0th/musikk-kalender/components/button"
+	"github.com/ubersl0th/musikk-kalender/components/dialog"
+)
+
+type DoorState string
+
+const (
+	DoorLocked   DoorState = "locked"
+	DoorUnlocked DoorState = "unlocked"
+	DoorToday    DoorState = "today"
+)
+
+type Door struct {
+	Day       int
+	State     DoorState
+	DaysUntil int
+	Big       bool
+	// Span holds grid span classes so every breakpoint fills complete rows.
+	Span string
+}
+
+type CalendarView struct {
+	Head      Head
+	Year      int
+	Today     int // highest unlocked day, 0 = none
+	DateLabel string
+	Doors     []Door
+}
+
+// Song is the public view of a song (only ever built for unlocked days).
+type Song struct {
+	Day       int
+	Title     string
+	Artist    string
+	YouTubeID string
+	Note      string
+}
+
+const bodySignals = `{day: 0, opened: [], revealing: false, revealed: false}`
+
+templ CalendarPage(v CalendarView) {
+	@Layout(v.Head, templ.Attributes{"data-signals": bodySignals}) {
+		<!-- Runs after <body data-signals> (templ sorts attribute maps, so init must not live on <body>). -->
+		<div hidden data-init="$opened = window.mk.load()"></div>
+		@hero(v)
+		@marquee(v)
+		<main class="mx-auto max-w-6xl px-4 pb-20 pt-8 sm:pt-12">
+			<h2 class="sr-only">Luker</h2>
+			<ol class="grid auto-rows-fr grid-flow-dense grid-cols-3 gap-2.5 sm:grid-cols-4 sm:gap-4 lg:grid-cols-6">
+				for _, d := range v.Doors {
+					<li class={ d.Span }>
+						@door(d)
+					</li>
+				}
+			</ol>
+			<p class="mt-10 text-center font-mono text-xs text-muted-foreground">
+				Lukene du har åpnet huskes i denne nettleseren.
+			</p>
+		</main>
+		@songDialog()
+	}
+}
+
+templ hero(v CalendarView) {
+	<header class="mx-auto max-w-6xl px-4 pt-6 sm:pt-12">
+		<div class="flex items-center justify-between font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground sm:text-xs">
+			<span class="flex items-center gap-2">
+				<span class="relative flex size-2">
+					<span class="absolute inline-flex size-full animate-ping rounded-full bg-magenta opacity-75 motion-reduce:animate-none"></span>
+					<span class="relative inline-flex size-2 rounded-full bg-magenta"></span>
+				</span>
+				Live fra Oslo
+			</span>
+			<span>{ v.DateLabel }</span>
+		</div>
+		<h1 class="mt-6 font-display text-[clamp(2.4rem,11vw,7rem)] font-black uppercase leading-[0.88] tracking-tight sm:mt-10">
+			<span class="glitch neon-text block" data-glitch="Musikk">Musikk</span>
+			<span class="block">
+				kalender<span class="text-lime">.</span>
+			</span>
+		</h1>
+		<div class="mt-5 flex flex-col gap-4 sm:mt-8 sm:flex-row sm:items-end sm:justify-between">
+			<p class="max-w-md text-base text-muted-foreground sm:text-lg">
+				24 luker. 24 låter. En ny drop hver natt kl. 00:00, fra 1. til 24. desember { fmt.Sprint(v.Year) }.
+			</p>
+			<p class="font-mono text-xs uppercase tracking-widest text-cyan">
+				if v.Today > 0 {
+					{ fmt.Sprintf("%02d / 24 luker åpne", v.Today) }
+				} else {
+					Åpner 1. desember
+				}
+			</p>
+		</div>
+	</header>
+}
+
+templ marquee(v CalendarView) {
+	{{
+		items := []string{"Ny låt hver natt", "24 luker", "Skru opp volumet", "Ingen skip", "Bass i desember"}
+		if v.Today > 0 {
+			items = append([]string{fmt.Sprintf("Luke %d er åpen", v.Today)}, items...)
+		}
+	}}
+	<div class="marquee mt-8 -rotate-1 overflow-hidden border-y border-black bg-magenta py-2 text-black sm:mt-12" aria-hidden="true">
+		<div class="marquee__track">
+			for range 2 {
+				for _, it := range items {
+					<span class="flex items-center gap-4 px-4 font-display text-sm font-extrabold uppercase tracking-wide whitespace-nowrap sm:text-base">
+						{ it }
+						<span class="text-black/50">✶</span>
+					</span>
+				}
+			}
+		</div>
+	</div>
+}
+
+templ door(d Door) {
+	{{
+		number := fmt.Sprintf("%d", d.Day)
+		numberSize := "text-[clamp(1.9rem,9vw,3rem)]"
+		if d.Big {
+			numberSize = "text-[clamp(4.5rem,24vw,9rem)]"
+		}
+	}}
+	if d.State == DoorLocked {
+		<button
+			type="button"
+			class="door flex h-full w-full flex-col justify-between p-2.5 text-left sm:p-3"
+			data-state="locked"
+			disabled
+			aria-disabled="true"
+			aria-label={ fmt.Sprintf("Luke %d, låst. Åpner om %d %s", d.Day, d.DaysUntil, plural(d.DaysUntil, "dag", "dager")) }
+		>
+			<span class={ "door__number text-muted-foreground/40", numberSize }>{ number }</span>
+			<span class="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground/70 sm:text-[11px]">
+				@IconLock("size-3 shrink-0")
+				<span class="truncate">{ shortDaysLabel(d.DaysUntil) }</span>
+			</span>
+		</button>
+	} else {
+		<button
+			type="button"
+			class="door flex h-full w-full cursor-pointer flex-col justify-between p-2.5 text-left sm:p-3"
+			data-state={ string(d.State) }
+			data-class={ fmt.Sprintf("{opened: $opened.includes(%d)}", d.Day) }
+			data-on:click={ fmt.Sprintf("$day = %d; $revealing = false; $revealed = false; @get('/days/%d')", d.Day, d.Day) }
+			aria-haspopup="dialog"
+			aria-label={ fmt.Sprintf("Åpne luke %d", d.Day) }
+		>
+			<span class={ "door__number", numberSize, templ.KV("neon-text", d.State == DoorToday) }>{ number }</span>
+			<span class="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider sm:text-[11px]">
+				<span class="flex items-center gap-1.5 text-lime" data-show={ fmt.Sprintf("$opened.includes(%d)", d.Day) } style="display: none">
+					@IconDisc("size-3 shrink-0")
+					Spilt
+				</span>
+				<span class="flex items-center gap-1.5" data-show={ fmt.Sprintf("!$opened.includes(%d)", d.Day) }>
+					if d.State == DoorToday {
+						@Eq("text-magenta text-xs")
+						<span class="text-magenta">I dag</span>
+					} else {
+						<span class="text-cyan">Åpne</span>
+					}
+				</span>
+			</span>
+		</button>
+	}
+}
+
+templ songDialog() {
+	@dialog.Dialog(dialog.DialogArgs{
+		ID:    "song",
+		Class: "relative max-w-lg max-h-[92dvh] rounded-2xl border-magenta/40 bg-card/95 p-5 shadow-[0_0_90px_-25px_var(--neon-magenta)] backdrop-blur-md sm:p-7",
+	}) {
+		<!-- Remove the player (and stop the music) whenever the dialog closes. -->
+		<div hidden data-effect="!$song.open && document.getElementById('song-body')?.replaceChildren()"></div>
+		<button
+			type="button"
+			class="absolute right-3 top-3 z-10 grid size-10 place-items-center rounded-full text-muted-foreground transition hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-cyan"
+			data-on:click="$song.open = false"
+			aria-label="Lukk"
+		>
+			@IconX("size-5")
+		</button>
+		<div id="song-body" aria-live="polite"></div>
+	}
+}
+
+// SongIntro is patched into #song-body when an unlocked door is clicked.
+// When song is non-nil the day was already revealed in this browser, so the
+// card is rendered straight away.
+templ SongIntro(day int, dateLabel string, hasSong bool, song *Song) {
+	<div id="song-body" class="space-y-5">
+		@dayHeading(day, dateLabel)
+		if !hasSong {
+			<div class="rounded-xl border border-dashed p-6 text-center">
+				@Eq("mx-auto text-2xl text-cyan")
+				<p class="mt-4 font-display text-lg font-bold">DJ-en rigger fortsatt opp</p>
+				<p class="mt-1 text-sm text-muted-foreground">Låta for denne luka er ikke lagt inn ennå. Prøv igjen litt senere.</p>
+			</div>
+		} else {
+			<div
+				class="stage relative grid place-items-center overflow-hidden rounded-xl border bg-background/60 px-4 py-6"
+				data-class="{revealing: $revealing}"
+				data-show="!$revealed"
+				if song != nil {
+					style="display: none"
+				}
+			>
+				<div class="vinyl w-[min(60vw,15rem)]">
+					<span class="vinyl__label text-xl">{ fmt.Sprintf("%02d", day) }</span>
+				</div>
+				<div class="countdown" aria-hidden="true">
+					<span>3</span>
+					<span>2</span>
+					<span>1</span>
+				</div>
+				<div class="mt-6 flex h-12 items-center">
+					@button.Button(button.ButtonArgs{
+						Size:  "lg",
+						Class: "h-12 rounded-full px-8 font-display text-base font-extrabold uppercase tracking-wider shadow-[0_0_30px_-5px_var(--neon-magenta)] hover:shadow-[0_0_45px_0_var(--neon-magenta)]",
+						Attributes: templ.Attributes{
+							"data-show":     "!$revealing",
+							"data-on:click": fmt.Sprintf("$revealing = true; @get('/days/%d/reveal')", day),
+						},
+					}) {
+						Drop it ▶
+					}
+					<span class="font-mono text-sm uppercase tracking-[0.3em] text-lime" data-show="$revealing" style="display: none">Laster drop…</span>
+				</div>
+				<div
+					class="flash"
+					aria-hidden="true"
+					data-on:animationend="evt.target === el && ($revealed = true, $opened = window.mk.save([...$opened, $day]))"
+				></div>
+			</div>
+			<div
+				id="song-reveal"
+				data-show="$revealed"
+				if song == nil {
+					style="display: none"
+				}
+			>
+				if song != nil {
+					@SongCard(*song, false)
+				}
+			</div>
+		}
+	</div>
+}
+
+templ dayHeading(day int, dateLabel string) {
+	<header class="pr-10">
+		<p class="font-mono text-[11px] uppercase tracking-[0.25em] text-cyan">{ dateLabel }</p>
+		<h2 class="mt-1 font-display text-4xl font-black uppercase tracking-tight sm:text-5xl">
+			Luke <span class="neon-text">{ fmt.Sprintf("%02d", day) }</span>
+		</h2>
+	</header>
+}
+
+// SongCard is patched into #song-reveal by the reveal endpoint.
+templ SongCard(s Song, autoplay bool) {
+	{{
+		src := fmt.Sprintf("https://www.youtube-nocookie.com/embed/%s?rel=0&playsinline=1", s.YouTubeID)
+		if autoplay {
+			src += "&autoplay=1"
+		}
+	}}
+	<article class="song-in space-y-4">
+		<div>
+			<p class="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.25em] text-lime">
+				@Eq("text-[10px]")
+				Now playing
+			</p>
+			<h3 class="glitch mt-2 font-display text-2xl font-extrabold leading-tight sm:text-3xl" data-glitch={ s.Title }>{ s.Title }</h3>
+			if s.Artist != "" {
+				<p class="mt-1 text-lg text-muted-foreground">{ s.Artist }</p>
+			}
+		</div>
+		<div class="aspect-video overflow-hidden rounded-xl border border-cyan/30 bg-black shadow-[0_0_60px_-20px_var(--neon-cyan)]">
+			<iframe
+				class="size-full"
+				src={ src }
+				title={ s.Title }
+				allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+				referrerpolicy="strict-origin-when-cross-origin"
+			></iframe>
+		</div>
+		if s.Note != "" {
+			<p class="border-l-2 border-magenta pl-3 text-sm text-foreground/90">{ s.Note }</p>
+		}
+		<div class="flex flex-wrap items-center gap-2 pt-1">
+			@button.LinkButton(button.LinkButtonArgs{
+				Href:    "https://www.youtube.com/watch?v=" + s.YouTubeID,
+				Variant: "outline",
+				Target:  "_blank",
+				Rel:     "noopener noreferrer",
+				Class:   "rounded-full",
+			}) {
+				Åpne på YouTube
+				@IconExternal("size-4")
+			}
+			@button.Button(button.ButtonArgs{
+				Variant: "ghost",
+				Class:   "rounded-full text-muted-foreground",
+				Attributes: templ.Attributes{
+					"data-on:click": "document.getElementById('song-reveal').replaceChildren(); $revealing = false; $revealed = false",
+				},
+			}) {
+				↺ Spill drop igjen
+			}
+		</div>
+	</article>
+}
+
+// SongLocked is returned when someone asks for a day that isn't open yet.
+templ SongLocked(day int, dateLabel string, daysUntil int) {
+	<div id="song-body" class="space-y-5">
+		@dayHeading(day, dateLabel)
+		<div class="rounded-xl border border-dashed p-6 text-center">
+			@IconLock("mx-auto size-8 text-magenta")
+			<p class="mt-4 font-display text-lg font-bold">Ikke ennå!</p>
+			<p class="mt-1 text-sm text-muted-foreground">Denne luka åpner { daysUntilLabel(daysUntil) }. Ingen sniktitting 👀</p>
+		</div>
+	</div>
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+// shortDaysLabel fits narrow phone tiles ("13 dager").
+func shortDaysLabel(n int) string {
+	switch {
+	case n <= 0:
+		return "snart"
+	case n == 1:
+		return "i morgen"
+	default:
+		return fmt.Sprintf("%d dager", n)
+	}
+}
+
+func daysUntilLabel(n int) string {
+	switch {
+	case n <= 0:
+		return "snart"
+	case n == 1:
+		return "i morgen"
+	default:
+		return fmt.Sprintf("om %d dager", n)
+	}
+}

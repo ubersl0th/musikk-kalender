@@ -1,0 +1,62 @@
+package ui
+
+// Head carries per-page metadata and asset URLs (resolved by the server so
+// they can carry cache-busting hashes).
+type Head struct {
+	Title       string
+	Description string
+	CSS         string
+	Datastar    string
+	Storage     string
+	Robots      string
+}
+
+templ Layout(h Head, bodyAttrs templ.Attributes) {
+	<!DOCTYPE html>
+	<html lang="nb" class="dark">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+			<meta name="theme-color" content="#07060b"/>
+			<title>{ h.Title }</title>
+			if h.Description != "" {
+				<meta name="description" content={ h.Description }/>
+				<meta property="og:title" content={ h.Title }/>
+				<meta property="og:description" content={ h.Description }/>
+			}
+			if h.Robots != "" {
+				<meta name="robots" content={ h.Robots }/>
+			}
+			<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%230b0b0f'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%23ff2bd6'/%3E%3Ccircle cx='16' cy='16' r='1.5' fill='%2307060b'/%3E%3C/svg%3E"/>
+			<link rel="preload" href="/assets/fonts/unbounded.woff2" as="font" type="font/woff2" crossorigin/>
+			<link rel="stylesheet" href={ h.CSS }/>
+			<script src={ h.Storage }></script>
+			<script type="module" src={ h.Datastar }></script>
+		</head>
+		<body { bodyAttrs... }>
+			<div class="club-bg" aria-hidden="true"></div>
+			{ children... }
+		</body>
+	</html>
+}
+
+// Icons (inline SVG, inherit currentColor).
+templ IconLock(class string) {
+	<svg class={ class } viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+}
+
+templ IconDisc(class string) {
+	<svg class={ class } viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="3"></circle></svg>
+}
+
+templ IconX(class string) {
+	<svg class={ class } viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+}
+
+templ IconExternal(class string) {
+	<svg class={ class } viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg>
+}
+
+templ Eq(class string) {
+	<span class={ "eq", class } aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+}

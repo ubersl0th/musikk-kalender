@@ -1,0 +1,7 @@
+package badge
+
+templ Badge(args BadgeArgs) {
+	<span data-slot="badge" class={ badgeVariants(args.Variant, args.Class) } { args.Attributes... }>
+		{ children... }
+	</span>
+}

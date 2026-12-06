@@ -1,0 +1,36 @@
+# Fly.io deployment. SQLite lives on the "data" volume, so this app must run
+# as exactly ONE machine (deploy with --ha=false; never scale count > 1).
+app = "musikk-kalender"
+primary_region = "arn" # Stockholm, closest to Oslo
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+  DB_PATH = "/data/musikk-kalender.db"
+  TIMEZONE = "Europe/Oslo"
+  TRUST_PROXY = "true"
+
+[mounts]
+  source = "data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Sleep when idle to save money; first visit after a pause takes ~1s.
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    method = "GET"
+    path = "/healthz"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

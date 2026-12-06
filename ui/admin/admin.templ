@@ -1,0 +1,329 @@
+package admin
+
+import (
+	"fmt"
+	"github.com/ubersl0th/musikk-kalender/components/badge"
+	"github.com/ubersl0th/musikk-kalender/components/button"
+	"github.com/ubersl0th/musikk-kalender/components/card"
+	"github.com/ubersl0th/musikk-kalender/components/dialog"
+	"github.com/ubersl0th/musikk-kalender/components/input"
+	"github.com/ubersl0th/musikk-kalender/components/label"
+	"github.com/ubersl0th/musikk-kalender/components/textarea"
+	"github.com/ubersl0th/musikk-kalender/ui"
+)
+
+type Status string
+
+const (
+	StatusEmpty     Status = "empty"
+	StatusScheduled Status = "scheduled"
+	StatusLive      Status = "live"
+)
+
+type DayRow struct {
+	Day       int
+	Status    Status
+	Title     string
+	Artist    string
+	YouTubeID string
+}
+
+type DayForm struct {
+	Day       int
+	Status    Status
+	Signals   string // JSON for data-signals
+	YouTubeID string
+	PublishAt string
+}
+
+templ shell(h ui.Head, signals string, showLogout bool) {
+	@ui.Layout(h, templ.Attributes{"data-signals": signals}) {
+		<!-- Server-driven navigation without inline scripts (keeps the CSP strict):
+		     handlers patch the local _redirect signal and this effect follows it. -->
+		<div hidden data-signals:_redirect="''" data-effect="$_redirect && window.location.assign($_redirect)"></div>
+		<header class="sticky top-0 z-40 border-b bg-background/80 backdrop-blur">
+			<div class="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
+				<a href="/admin" class="font-display text-sm font-extrabold uppercase tracking-wide">
+					<span class="neon-text">Musikk</span>kalender <span class="font-mono text-xs font-normal text-muted-foreground">/ admin</span>
+				</a>
+				<div class="flex items-center gap-1">
+					<a href="/" class="rounded-md px-3 py-2 text-sm text-muted-foreground hover:text-foreground">Se kalenderen</a>
+					if showLogout {
+						@button.Button(button.ButtonArgs{
+							Variant:    "ghost",
+							Size:       "sm",
+							Attributes: templ.Attributes{"data-on:click": "@post('/admin/logout')"},
+						}) {
+							Logg ut
+						}
+					}
+				</div>
+			</div>
+		</header>
+		<main class="mx-auto max-w-5xl px-4 py-8 sm:py-12">
+			{ children... }
+		</main>
+	}
+}
+
+templ Login(h ui.Head) {
+	@shell(h, `{password: '', error: ''}`, false) {
+		<div class="mx-auto mt-6 max-w-sm sm:mt-16">
+			@card.Card(card.CardArgs{Class: "border-magenta/30 shadow-[0_0_80px_-30px_var(--neon-magenta)]"}) {
+				@card.CardHeader(card.CardHeaderArgs{}) {
+					@card.CardTitle(card.CardTitleArgs{Class: "font-display text-xl"}) {
+						Backstage
+					}
+					@card.CardDescription(card.CardDescriptionArgs{}) {
+						Logg inn for å styre låtene.
+					}
+				}
+				@card.CardContent(card.CardContentArgs{}) {
+					<form class="space-y-4" data-on:submit__prevent="@post('/admin/login')" data-indicator:loading>
+						<div class="space-y-2">
+							@label.Label(label.LabelArgs{For: "password"}) {
+								Passord
+							}
+							@input.Input(input.InputArgs{
+								ID:       "password",
+								Type:     "password",
+								Required: true,
+								Attributes: templ.Attributes{
+									"data-bind":    "password",
+									"autocomplete": "current-password",
+									"autofocus":    true,
+								},
+							})
+						</div>
+						<p class="text-sm text-destructive" data-show="$error" data-text="$error" role="alert" style="display: none"></p>
+						@button.Button(button.ButtonArgs{
+							Type:       "submit",
+							Class:      "w-full font-semibold",
+							Attributes: templ.Attributes{"data-attr:disabled": "$loading"},
+						}) {
+							Logg inn
+						}
+					</form>
+				}
+			}
+		</div>
+	}
+}
+
+templ Overview(h ui.Head, rows []DayRow, live int) {
+	@shell(h, `{}`, true) {
+		<div class="flex flex-wrap items-end justify-between gap-3">
+			<div>
+				<h1 class="font-display text-2xl font-black uppercase sm:text-3xl">Luker</h1>
+				<p class="mt-1 text-sm text-muted-foreground">
+					{ fmt.Sprintf("%d av 24 har låt", countFilled(rows)) } · { fmt.Sprintf("%d åpne nå", live) }
+				</p>
+			</div>
+		</div>
+		<ol class="mt-6 grid gap-3 sm:grid-cols-2">
+			for _, r := range rows {
+				<li>
+					<a
+						href={ templ.SafeURL(fmt.Sprintf("/admin/days/%d", r.Day)) }
+						class="group flex items-center gap-3 rounded-xl border bg-card p-3 transition hover:border-cyan focus-visible:outline-2 focus-visible:outline-cyan"
+					>
+						<span class="w-10 shrink-0 text-center font-display text-2xl font-black">{ fmt.Sprint(r.Day) }</span>
+						if r.YouTubeID != "" {
+							<img src={ thumb(r.YouTubeID) } alt="" width="96" height="54" loading="lazy" class="aspect-video w-24 shrink-0 rounded-md border object-cover"/>
+						} else {
+							<span class="grid aspect-video w-24 shrink-0 place-items-center rounded-md border border-dashed text-muted-foreground">
+								@ui.IconDisc("size-5")
+							</span>
+						}
+						<span class="min-w-0 flex-1">
+							if r.Title != "" {
+								<span class="block truncate font-medium">{ r.Title }</span>
+								<span class="block truncate text-sm text-muted-foreground">{ r.Artist }</span>
+							} else {
+								<span class="block text-sm text-muted-foreground">Ingen låt ennå</span>
+							}
+						</span>
+						@statusBadge(r.Status)
+					</a>
+				</li>
+			}
+		</ol>
+	}
+}
+
+templ statusBadge(s Status) {
+	switch s {
+		case StatusLive:
+			@badge.Badge(badge.BadgeArgs{Class: "bg-lime text-black"}) {
+				Live
+			}
+		case StatusScheduled:
+			@badge.Badge(badge.BadgeArgs{Variant: "outline", Class: "border-cyan/50 text-cyan"}) {
+				Planlagt
+			}
+		default:
+			@badge.Badge(badge.BadgeArgs{Variant: "outline", Class: "text-muted-foreground"}) {
+				Tom
+			}
+	}
+}
+
+templ Edit(h ui.Head, f DayForm) {
+	@shell(h, f.Signals, true) {
+		<nav class="flex items-center justify-between gap-2 text-sm">
+			<a href="/admin" class="text-muted-foreground hover:text-foreground">← Alle luker</a>
+			<span class="flex gap-1">
+				if f.Day > 1 {
+					@button.LinkButton(button.LinkButtonArgs{Href: fmt.Sprintf("/admin/days/%d", f.Day-1), Variant: "outline", Size: "sm"}) {
+						← { fmt.Sprint(f.Day - 1) }
+					}
+				}
+				if f.Day < 24 {
+					@button.LinkButton(button.LinkButtonArgs{Href: fmt.Sprintf("/admin/days/%d", f.Day+1), Variant: "outline", Size: "sm"}) {
+						{ fmt.Sprint(f.Day + 1) } →
+					}
+				}
+			</span>
+		</nav>
+		<div class="mt-6 flex flex-wrap items-center gap-3">
+			<h1 class="font-display text-3xl font-black uppercase">Luke { fmt.Sprintf("%02d", f.Day) }</h1>
+			@statusBadge(f.Status)
+		</div>
+		<p class="mt-1 text-sm text-muted-foreground">Åpner for publikum { f.PublishAt }.</p>
+		<div class="mt-6 grid gap-6 lg:grid-cols-[1fr_1fr]">
+			@card.Card(card.CardArgs{}) {
+				@card.CardContent(card.CardContentArgs{}) {
+					<form class="space-y-5" data-on:submit__prevent={ fmt.Sprintf("@post('/admin/days/%d')", f.Day) } data-indicator:saving>
+						@field("title", "Tittel", "Windowlicker", true)
+						@field("artist", "Artist", "Aphex Twin", false)
+						<div class="space-y-2">
+							@label.Label(label.LabelArgs{For: "url"}) {
+								YouTube-lenke
+							}
+							@input.Input(input.InputArgs{
+								ID:          "url",
+								Type:        "url",
+								Placeholder: "https://www.youtube.com/watch?v=…",
+								Required:    true,
+								Attributes: templ.Attributes{
+									"data-bind":                     "url",
+									"data-on:input__debounce.400ms": "@post('/admin/preview')",
+									"inputmode":                     "url",
+								},
+							})
+						</div>
+						<div class="space-y-2">
+							@label.Label(label.LabelArgs{For: "note"}) {
+								Notat <span class="font-normal text-muted-foreground">(valgfritt, vises ved avsløring)</span>
+							}
+							@textarea.Textarea(textarea.TextareaArgs{
+								ID:          "note",
+								Rows:        3,
+								Placeholder: "Hvorfor akkurat denne låta?",
+								Attributes:  templ.Attributes{"data-bind": "note"},
+							})
+						</div>
+						<p class="text-sm" data-show="$msg" data-text="$msg" data-class="{'text-lime': $ok, 'text-destructive': !$ok}" role="status" style="display: none"></p>
+						<div class="flex flex-wrap items-center justify-between gap-3 pt-2">
+							@button.Button(button.ButtonArgs{
+								Type:       "submit",
+								Class:      "font-semibold",
+								Attributes: templ.Attributes{"data-attr:disabled": "$saving"},
+							}) {
+								<span data-show="!$saving">Lagre</span>
+								<span data-show="$saving" style="display: none">Lagrer…</span>
+							}
+							if f.Status != StatusEmpty {
+								@dialog.DialogTrigger(dialog.DialogTriggerArgs{
+									DialogID: "confirm",
+									Class:    "text-sm text-destructive hover:underline",
+								}) {
+									Tøm luka
+								}
+							}
+						</div>
+					</form>
+				}
+			}
+			<section>
+				<h2 class="font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">Forhåndsvisning</h2>
+				@Preview(f.YouTubeID, "")
+			</section>
+		</div>
+		@dialog.Dialog(dialog.DialogArgs{ID: "confirm", Class: "bg-card"}) {
+			@dialog.DialogHeader(dialog.DialogHeaderArgs{}) {
+				@dialog.DialogTitle(dialog.DialogTitleArgs{}) {
+					Tømme luke { fmt.Sprint(f.Day) }?
+				}
+				@dialog.DialogDescription(dialog.DialogDescriptionArgs{}) {
+					Låta fjernes fra kalenderen. Dette kan ikke angres.
+				}
+			}
+			@dialog.DialogFooter(dialog.DialogFooterArgs{}) {
+				@dialog.DialogClose(dialog.DialogCloseArgs{DialogID: "confirm", Variant: "outline"}) {
+					Avbryt
+				}
+				@button.Button(button.ButtonArgs{
+					Variant:    "destructive",
+					Attributes: templ.Attributes{"data-on:click": fmt.Sprintf("@post('/admin/days/%d/clear')", f.Day)},
+				}) {
+					Tøm
+				}
+			}
+		}
+	}
+}
+
+templ field(name, text, placeholder string, required bool) {
+	<div class="space-y-2">
+		@label.Label(label.LabelArgs{For: name}) {
+			{ text }
+		}
+		@input.Input(input.InputArgs{
+			ID:          name,
+			Placeholder: placeholder,
+			Required:    required,
+			Attributes:  templ.Attributes{"data-bind": name, "autocomplete": "off"},
+		})
+	</div>
+}
+
+// Preview is patched into #preview while the admin edits the URL.
+templ Preview(youTubeID, errMsg string) {
+	<div id="preview" class="mt-3">
+		if youTubeID != "" {
+			<div class="aspect-video overflow-hidden rounded-xl border border-cyan/30 bg-black">
+				<iframe
+					class="size-full"
+					src={ "https://www.youtube-nocookie.com/embed/" + youTubeID + "?rel=0" }
+					title="Forhåndsvisning"
+					allow="encrypted-media; picture-in-picture; fullscreen"
+					referrerpolicy="strict-origin-when-cross-origin"
+				></iframe>
+			</div>
+			<p class="mt-2 font-mono text-xs text-muted-foreground">ID: { youTubeID }</p>
+		} else {
+			<div class="grid aspect-video place-items-center rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+				if errMsg != "" {
+					<span class="text-destructive">{ errMsg }</span>
+				} else {
+					Lim inn en YouTube-lenke for å se videoen her.
+				}
+			</div>
+		}
+	</div>
+}
+
+func thumb(id string) string {
+	return "https://i.ytimg.com/vi/" + id + "/mqdefault.jpg"
+}
+
+func countFilled(rows []DayRow) int {
+	n := 0
+	for _, r := range rows {
+		if r.Status != StatusEmpty {
+			n++
+		}
+	}
+	return n
+}

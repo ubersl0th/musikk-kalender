@@ -1,0 +1,10 @@
+/bin/
+/tmp/
+assets/css/output.css
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+!.env.example
+tmp.log
